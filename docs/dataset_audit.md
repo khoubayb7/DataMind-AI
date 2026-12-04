@@ -62,7 +62,7 @@ Le montant de 1 314 950 est un signal d’écart statistique important (il dépa
 ## Identifiants et autres signaux
 
 - `idAttribuant` est identique sur les 13 lignes et écrit `2,10401E+13`.
-- 11 des 13 valeurs de `idBeneficiaire` ont une forme de notation scientifique avec virgule décimale et exposant, par exemple `3,17428E+13`. Deux lignes partagent le même identifiant en notation scientifique pour le bénéficiaire OCAM ; 12 chaînes d’identifiant distinctes sont observées. Ces formes sont compatibles avec une conversion ou un export tableur, mais l’altération n’est pas démontrable à partir du seul fichier.
+- 12 des 13 valeurs de `idBeneficiaire` ont une forme de notation scientifique avec virgule décimale et exposant, par exemple `3,17428E+13`. Deux lignes partagent le même identifiant en notation scientifique pour le bénéficiaire OCAM ; 12 chaînes d’identifiant distinctes sont observées. Ces formes sont compatibles avec une conversion ou un export tableur, mais l’altération n’est pas démontrable à partir du seul fichier.
 - Une valeur de `idBeneficiaire` contient un espace insécable terminal. Il est confirmé qu’il s’agit d’un caractère blanc présent dans la chaîne ; son effet sur la validité de l’identifiant reste à vérifier.
 - `nomAttribuant`, `nature`, `notificationUE` et `pourcentageSubvention` sont constants sur ce petit extrait.
 - `objet` a 7 valeurs distinctes sur 13 lignes et comprend des variantes orthographiques visibles, dont `MANISFESTATIONS` et `ET ET`. Ne pas fusionner les libellés sans règle acceptée.
