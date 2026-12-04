@@ -8,10 +8,14 @@ import pandas as pd
 import streamlit as st
 
 from src.cleaning.cleaner import CleaningError, CleaningPreview, CleaningSession
+from src.database.duckdb_manager import DatabaseError
 from src.ingestion.schema_detector import detect_schema
+from src.ui.layout import apply_theme, render_sidebar_status
+from src.ui.session_state import sync_cleaning_revision
 
 
-st.set_page_config(page_title="DataMind AI — Nettoyage", layout="wide")
+apply_theme()
+render_sidebar_status()
 st.title("Nettoyage contrôlé")
 session = st.session_state.get("cleaning_session")
 if not isinstance(session, CleaningSession):
@@ -107,7 +111,7 @@ elif action == "Harmoniser des catégories":
         column = st.selectbox("Colonne catégorielle", category_columns)
         source_values = [str(value) for value in working[column].dropna().unique() if str(value).strip()]
         mapping_frame = pd.DataFrame({"catégorie source": source_values, "nouvelle catégorie": source_values})
-        edited_mapping = st.data_editor(mapping_frame, hide_index=True, use_container_width=True, key="category_mapping")
+        edited_mapping = st.data_editor(mapping_frame, hide_index=True, width="stretch", key="category_mapping")
         if st.button("Prévisualiser l’harmonisation"):
             mapping = {
                 str(row["catégorie source"]): str(row["nouvelle catégorie"])
@@ -164,15 +168,19 @@ if isinstance(preview, CleaningPreview):
         st.error(error)
     before_col, after_col = st.columns(2)
     before_col.caption("Avant")
-    before_col.dataframe(preview.before_dataframe.head(20), use_container_width=True)
+    before_col.dataframe(preview.before_dataframe.head(20), width="stretch")
     after_col.caption("Après proposé")
-    after_col.dataframe(preview.after_dataframe.head(20), use_container_width=True)
+    after_col.dataframe(preview.after_dataframe.head(20), width="stretch")
 
     approve_col, decline_col = st.columns(2)
     if approve_col.button("Confirmer et appliquer", type="primary", disabled=not preview.can_apply):
-        session.apply(preview, confirmed=True)
-        st.session_state.pop("cleaning_preview", None)
-        st.rerun()
+        try:
+            session.apply(preview, confirmed=True)
+            sync_cleaning_revision(st.session_state)
+            st.session_state.pop("cleaning_preview", None)
+            st.rerun()
+        except (CleaningError, DatabaseError) as error:
+            st.error(f"La transformation n’a pas pu être publiée : {error}")
     if decline_col.button("Refuser cette transformation"):
         session.apply(preview, confirmed=False)
         st.session_state.pop("cleaning_preview", None)
@@ -182,7 +190,7 @@ st.divider()
 st.subheader("Journal des opérations")
 journal = session.journal
 if journal:
-    st.dataframe(pd.DataFrame([asdict(entry) for entry in journal]), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame([asdict(entry) for entry in journal]), width="stretch", hide_index=True)
     st.download_button(
         "Télécharger le journal JSON",
         data=session.journal_to_json(),
@@ -193,6 +201,10 @@ else:
     st.caption("Aucune opération n’a encore été confirmée ou refusée.")
 
 if st.button("Restaurer la version brute", help="Remplace la version transformée par la copie initiale préservée."):
-    session.restore_raw()
-    st.session_state.pop("cleaning_preview", None)
-    st.rerun()
+    try:
+        session.restore_raw()
+        sync_cleaning_revision(st.session_state)
+        st.session_state.pop("cleaning_preview", None)
+        st.rerun()
+    except (CleaningError, DatabaseError) as error:
+        st.error(f"La restauration n’a pas pu être publiée : {error}")

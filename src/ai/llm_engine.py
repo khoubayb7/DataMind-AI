@@ -72,6 +72,7 @@ class GroqEngine:
                 temperature=0,
                 max_completion_tokens=1200,
                 response_format={"type": "json_object"},
+                reasoning_format="hidden",
             )
             content = response.choices[0].message.content
             if not isinstance(content, str) or not content.strip():
@@ -85,6 +86,8 @@ class GroqEngine:
                 message = "Authentification Groq refusée ; vérifiez GROQ_API_KEY."
             elif status == 429:
                 message = "Quota ou limite de requêtes Groq atteint ; réessayez plus tard."
+            elif status == 400:
+                message = "Groq a refusé le format de requête ou de réponse. Vérifiez le modèle configuré."
             elif status in (408, 504) or exc.__class__.__name__.lower().endswith("timeout"):
                 message = "Le délai de réponse du fournisseur Groq est dépassé."
             elif status is not None and status >= 500:

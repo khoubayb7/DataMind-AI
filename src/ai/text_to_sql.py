@@ -13,7 +13,7 @@ import pandas as pd
 from src.ai.llm_engine import LanguageModel, LLMError
 from src.ai.prompt_builder import build_messages
 from src.database.duckdb_manager import DuckDBManager
-from src.database.query_executor import QueryExecutionError, QueryExecutor
+from src.database.query_executor import ExecutionInfo, QueryExecutionError, QueryExecutor
 from src.database.sql_validator import SQLValidationError, SQLValidator
 
 
@@ -37,6 +37,7 @@ class AssistantResponse:
     chart_type: str | None
     clarification_question: str | None
     results: pd.DataFrame | None = None
+    execution_info: ExecutionInfo | None = None
 
 
 _EXPECTED_KEYS = {
@@ -146,4 +147,5 @@ class TextToSQLService:
             chart_type=parsed.chart_type,
             clarification_question=None,
             results=result,
+            execution_info=self._executor.last_execution_info,
         )
