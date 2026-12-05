@@ -25,6 +25,7 @@ st.caption(
 )
 profile = profile_dataframe(dataframe)
 anomalies = anomalies_to_dict(detect_anomalies(dataframe))
+dataset_name = str(st.session_state.get("dataset_name", "dataset actif"))
 
 summary = st.columns(5)
 summary[0].metric("Lignes", f"{profile.row_count:,}")
@@ -116,8 +117,8 @@ with anomaly_tab:
         st.success("Aucun signal d’anomalie n’a été produit par les règles actuelles.")
 
 with report_tab:
-    report_json = profile_to_json(profile, anomalies=anomalies)
-    report_markdown = profile_to_markdown(profile, anomalies=anomalies)
+    report_json = profile_to_json(profile, anomalies=anomalies, dataset_name=dataset_name)
+    report_markdown = profile_to_markdown(profile, anomalies=anomalies, dataset_name=dataset_name)
     json_col, markdown_col = st.columns(2)
     json_col.download_button(
         "Télécharger JSON", report_json, "rapport_profilage.json", "application/json", width="stretch"

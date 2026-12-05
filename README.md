@@ -1,15 +1,60 @@
 # DataMind AI
 
-Application universitaire d’analyse de données assistée par IA. DataMind AI importe des fichiers CSV/XLSX, profile leur qualité, permet un nettoyage contrôlé, répond à des questions Text-to-SQL validées et propose des visualisations et synthèses traçables.
+Application universitaire d’analyse exploratoire de fichiers CSV/XLSX avec profilage qualité, nettoyage contrôlé et assistant conversationnel Text-to-SQL. Les calculs sont exécutés localement par Pandas et DuckDB ; le modèle de langage propose des requêtes et explique les résultats après calcul.
+
+> DataMind AI est une application conversationnelle avec un pipeline contrôlé. Ce projet ne prétend pas être un agent autonome.
+
+## Objectifs
+
+- permettre à une personne non spécialiste d’importer et comprendre un fichier tabulaire ;
+- présenter le schéma, les valeurs manquantes et les signaux d’anomalie sans corriger les données en silence ;
+- autoriser des transformations seulement après aperçu et confirmation ;
+- rendre les questions en langage naturel traçables jusqu’au SQL et aux résultats ;
+- offrir des tableaux, des visualisations adaptées et des synthèses prudentes.
+
+## Fonctionnalités
+
+- Import de CSV (détection/choix du séparateur et encodages UTF-8, UTF-8-SIG, CP1252) et de classeurs XLSX (choix de feuille).
+- Conservation des colonnes CSV sous forme textuelle à l’import, notamment les identifiants et zéros initiaux.
+- Profilage : dimensions, types probables, complétude, valeurs distinctes, statistiques, fréquences, doublons et anomalies indicatives.
+- Nettoyage contrôlé : aperçu avant/après, confirmation, journal et restauration du brut.
+- Dashboard calculé sur le dataset actif, avec filtres et graphiques exploratoires.
+- Assistant Groq Text-to-SQL : JSON structuré, validation du SQL, exécution DuckDB bornée, tableau, graphique compatible et synthèse des résultats.
+- Historique temporaire de session, export CSV des résultats, rapport de profilage JSON/Markdown et rapport d’analyse Markdown.
+- Réinitialisation du dataset soumise à confirmation. Les données ne sont pas persistées sur disque par l’application.
+
+## Architecture
+
+```text
+app.py                         Routeur multipage Streamlit
+pages/                         Présentation et interactions utilisateur
+src/ingestion/                 Chargement CSV/XLSX et inférence prudente
+src/profiling/                 Profilage et détection d’anomalies
+src/cleaning/                  Transformations contrôlées
+src/database/                  DuckDB, validation SQL et exécution bornée
+src/ai/                        Fournisseur LLM, Text-to-SQL et synthèse
+src/dashboard/                 Composition des indicateurs du Dashboard
+src/visualization/             Sélection et génération Plotly
+src/ui/                        État de session, présentation et exports
+tests/                         Tests unitaires, intégration et AppTest
+docs/                          Documentation métier, technique et QA
+```
+
+Le détail des responsabilités et des flux se trouve dans [docs/architecture.md](docs/architecture.md). Les pages Streamlit s’appuient sur `src/` au lieu de recopier les calculs métier.
+
+## Technologies
+
+Python, Streamlit, Pandas, DuckDB, SQLGlot, Plotly Express, Groq, python-dotenv, openpyxl et pytest. Les versions requises sont listées dans [`requirements.txt`](requirements.txt). Aucun service de base de données externe n’est nécessaire. Ollama n’est pas implémenté.
 
 ## Prérequis
 
-- Python 3.11 ou supérieur (l’environnement courant utilise Python 3.14).
-- `pip`.
+- Python 3.11 ou supérieur ; la configuration actuellement validée est Python 3.14.2 sous Windows.
+- `pip` et un environnement virtuel.
+- Une clé Groq est nécessaire uniquement pour envoyer des questions à l’assistant. L’import, le profilage, le nettoyage, le Dashboard et les tests fonctionnent sans clé.
 
 ## Installation
 
-Depuis la racine du projet, créez et activez un environnement virtuel :
+### Windows PowerShell
 
 ```powershell
 py -m venv .venv
@@ -18,7 +63,37 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Sous macOS/Linux, remplacez l’activation par `source .venv/bin/activate`.
+### macOS / Linux
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+## Configuration de Groq
+
+Copiez le modèle d’environnement puis éditez `.env` localement :
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Sous macOS/Linux, utilisez `cp -n .env.example .env` pour ne pas écraser un fichier `.env` déjà présent.
+
+Renseignez `GROQ_API_KEY` dans `.env`. Le dépôt contient seulement le nom de variable avec une valeur vide dans `.env.example` ; `.env` est ignoré par Git. Ne copiez jamais votre clé dans le code, un ticket, une capture ou un commit.
+
+Réglages disponibles :
+
+| Variable | Usage | Valeur par défaut |
+|---|---|---|
+| `LLM_PROVIDER` | Fournisseur disponible | `groq` |
+| `GROQ_API_KEY` | Secret d’accès API | vide dans `.env.example` |
+| `GROQ_MODEL` | Identifiant de modèle Groq | `openai/gpt-oss-20b` |
+| `LLM_TIMEOUT_SECONDS` | Délai maximal du client | `30` |
+
+Lorsque l’assistant est utilisé, la question et le schéma sont transmis au fournisseur. Le prompt ne transmet pas le DataFrame complet : il peut inclure jusqu’à trois exemples de certaines colonnes catégorielles considérées à faible risque. Après une exécution, la synthèse reçoit un extrait borné des résultats. N’importez pas de données sensibles sans vérifier au préalable les règles de votre établissement et du fournisseur.
 
 ## Lancement
 
@@ -26,57 +101,38 @@ Sous macOS/Linux, remplacez l’activation par `source .venv/bin/activate`.
 streamlit run app.py
 ```
 
-L’application comporte les pages Accueil / Import, Dashboard, Data Profiling, Data Cleaning et AI Assistant. Les données restent dans l’état de session et en mémoire DuckDB ; elles ne sont pas écrites sur disque. Un nouvel import demande confirmation et réinitialise le contexte lié à l’ancien dataset.
+Ouvrez l’adresse locale affichée par Streamlit. Importez un fichier depuis **Accueil / Import**, puis consultez les pages Dashboard, Data Profiling, Data Cleaning et AI Assistant.
 
-## Tests
+## Tests et vérifications
 
 ```powershell
 python -m pytest -q
+python -m compileall -q src app.py pages tests
 ```
 
-Les tests comprennent le vrai fichier `fichier-subvdeg-2025-au-format-data-gouv.csv`. Ils ne le modifient pas.
+La suite actuelle compte 131 tests réussis sur Python 3.14.2 ; voir [docs/test_report.md](docs/test_report.md) pour les scénarios, les limites et les tests non exécutés. Le parcours intégré utilise le CSV du dépôt et un second fichier synthétique créé temporairement par pytest. Les appels à Groq sont simulés dans les tests.
 
-## Import depuis Python
+## Dataset de démonstration
 
-```python
-from src.ingestion.file_loader import load_dataset
-from src.ingestion.schema_detector import detect_schema
+Le fichier `fichier-subvdeg-2025-au-format-data-gouv.csv` est un petit extrait observé de la commune de Manosque : 13 lignes, 16 colonnes, séparateur `;`, encodage CP1252. Ces dimensions décrivent ce fichier, pas les futurs imports. Certains identifiants ressemblent à de la notation scientifique et plusieurs champs sont vides ; l’application ne reconstruit pas les identifiants. Voir [l’audit](docs/dataset_audit.md), le [dictionnaire](docs/data_dictionary.md) et les [questions analytiques](docs/analytical_questions.md).
 
-dataframe, metadata = load_dataset("fichier.csv")
-schema = detect_schema(dataframe)
-```
+## Limites connues
 
-Les valeurs CSV sont chargées en texte pour préserver notamment les identifiants, zéros initiaux et chaînes vides. Le détecteur fournit des types probables sans convertir les colonnes. Pour Excel, la conversion d’une cellule déjà stockée numériquement ne peut pas restaurer une précision ou des zéros déjà perdus dans le classeur ; les identifiants Excel devraient être stockés comme texte à la source.
+- L’extrait de démonstration est trop petit et trop local pour représenter les subventions françaises ou établir des effets causaux.
+- Les descriptions métier de champs ambigus, unités, dates et identifiants doivent être confirmées avec le producteur des données.
+- Une validation syntaxique et de sécurité SQL n’assure pas que le modèle a interprété correctement l’intention métier.
+- Le contrôle des chiffres d’une synthèse n’est pas une preuve complète de sa justesse sémantique ; le tableau SQL et sa requête restent les références.
+- La disponibilité, les quotas et les réponses de l’API Groq dépendent du fournisseur. Ollama, les rapports PDF et un agent autonome ne sont pas inclus.
+- L’application n’ajoute pas de limite de taille spécifique à `file_loader` ; un déploiement doit fixer ses limites d’upload et de mémoire.
+- Le timeout DuckDB par interruption n’est pas une isolation forte de processus.
+- Les tests ont été exécutés sous Python 3.14.2 sur Windows ; les autres versions/systèmes n’ont pas été validés dans une matrice CI.
 
-## SQL analytique (phase 4)
+## Documentation
 
-Après l’import, le DataFrame actif est disponible dans la table DuckDB en mémoire `dataset`. Le module `src/database` valide l’AST SQL avec SQLGlot, vérifie le schéma et les colonnes, n’autorise que des lectures et impose une limite de lignes et un timeout. Voir [docs/sql_security.md](docs/sql_security.md) pour les règles et limites.
-
-Exemple d’utilisation depuis Python :
-
-```python
-from src.database import DuckDBManager, QueryExecutor, SQLValidator
-
-manager = DuckDBManager()
-manager.register_dataframe(dataframe)
-validator = SQLValidator(manager)
-executor = QueryExecutor(manager, validator=validator)
-result = executor.execute(validator.validate("SELECT COUNT(*) AS n FROM dataset"))
-manager.close()
-```
-
-## Assistant Text-to-SQL (phase 5)
-
-L’assistant utilise Groq lorsqu’une clé API est configurée. Copiez `.env.example` vers `.env`, puis ajoutez votre clé `GROQ_API_KEY`. Le fichier `.env` est ignoré par Git. Sans clé, les autres modules et leurs tests restent disponibles.
-
-Les questions sont accompagnées du schéma actif et d’un petit échantillon non identifiant. Le SQL généré passe par le validateur SQL et l’exécuteur DuckDB avant tout calcul. La page **Assistant IA — Text-to-SQL** affiche la requête validée et ses résultats. Voir [docs/text_to_sql.md](docs/text_to_sql.md) pour le flux et les limites.
-
-Les résultats SQL compatibles peuvent être visualisés avec Plotly Express. Le choix de graphique se fonde sur les types des résultats ; le tableau SQL reste disponible et aucune agrégation supplémentaire n’est inventée. Voir [docs/visualization.md](docs/visualization.md).
-
-Après une exécution réussie, l’assistant peut aussi produire une synthèse structurée à partir d’un extrait borné des résultats SQL. Les chiffres non vérifiables sont retirés et les cas vides/insuffisants sont gérés sans appel au modèle. Voir [docs/result_summarizer.md](docs/result_summarizer.md).
-
-## Interface complète (phase 8)
-
-Lancez le routeur multipage avec `streamlit run app.py`. Le Dashboard recalcule ses indicateurs et filtres sur la version active. Une transformation confirmée dans Data Cleaning devient la version active pour le Dashboard et l’Assistant ; la copie brute reste restaurable depuis le journal de nettoyage. L’AI Assistant conserve un historique limité à la session, affiche le statut SQL, les résultats, l’export CSV, la visualisation choisie et la synthèse vérifiée.
-
-Pour fermer la session analytique active, utilisez **Effacer les données de cette session** dans la navigation latérale. Les fichiers ne sont pas persistés par l’application.
+- [Architecture et flux](docs/architecture.md)
+- [Sécurité SQL](docs/sql_security.md)
+- [Text-to-SQL et fournisseur](docs/text_to_sql.md)
+- [Visualisations](docs/visualization.md)
+- [Synthèse des résultats](docs/result_summarizer.md)
+- [Audit et plan de tests](docs/test_plan.md) · [rapport QA](docs/test_report.md)
+- [Guide de soutenance](docs/soutenance.md) · [FAQ technique](docs/faq.md)

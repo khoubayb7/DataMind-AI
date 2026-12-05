@@ -2,7 +2,7 @@
 
 ## Périmètre et méthode
 
-Fichier audité : [`../fichier-subvdeg-2025-au-format-data-gouv.csv`](../fichier-subvdeg-2025-au-format-data-gouv.csv), chemin local `C:\Users\khoub\OneDrive\Bureau\DataMind-AI\fichier-subvdeg-2025-au-format-data-gouv.csv`.
+Fichier audité : [`../fichier-subvdeg-2025-au-format-data-gouv.csv`](../fichier-subvdeg-2025-au-format-data-gouv.csv), présent à la racine du dépôt.
 
 Le fichier original a été lu en binaire puis décodé en CP1252. Le décodage UTF-8/UTF-8-SIG échoue sur les octets présents. Le CSV a été analysé avec le module standard `csv` en séparateur `;`. Les statistiques ci-dessous sont calculées à partir des 13 lignes réelles. Aucune donnée n’a été réécrite ni corrigée.
 

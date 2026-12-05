@@ -7,6 +7,7 @@ import pytest
 
 from src.ingestion.file_loader import (
     EmptyFileError,
+    IngestionError,
     MalformedFileError,
     UnsupportedFileError,
     get_excel_sheet_names,
@@ -57,6 +58,24 @@ def test_reads_cp1252_csv() -> None:
 def test_rejects_empty_csv(content: bytes) -> None:
     with pytest.raises(EmptyFileError):
         load_dataset(upload("empty.csv", content))
+
+
+def test_file_read_error_does_not_expose_absolute_path(tmp_path, monkeypatch) -> None:
+    from pathlib import Path
+
+    path = tmp_path / "private.csv"
+    path.write_text("a\n1\n", encoding="utf-8")
+
+    def deny_read(self):
+        raise PermissionError(f"cannot read {self}")
+
+    monkeypatch.setattr(Path, "read_bytes", deny_read)
+    with pytest.raises(IngestionError) as caught:
+        load_dataset(path)
+    assert "private.csv" in str(caught.value)
+    assert str(tmp_path) not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
 
 
 @pytest.mark.parametrize(

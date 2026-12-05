@@ -207,10 +207,13 @@ def profile_to_json(
     profile: DatasetProfile,
     *,
     anomalies: Sequence[Mapping[str, Any]] | None = None,
+    dataset_name: str | None = None,
     indent: int = 2,
 ) -> str:
     """Serialize a profile as deterministic JSON (stable key order)."""
     payload = profile_to_dict(profile)
+    if dataset_name is not None:
+        payload["dataset_name"] = dataset_name.replace(chr(92), "/").rsplit("/", 1)[-1]
     if anomalies is not None:
         payload["anomalies"] = [dict(anomaly) for anomaly in anomalies]
     return json.dumps(
@@ -226,6 +229,7 @@ def profile_to_markdown(
     profile: DatasetProfile,
     *,
     anomalies: Sequence[Mapping[str, Any]] | None = None,
+    dataset_name: str | None = None,
 ) -> str:
     """Render a compact human-readable profile report."""
     completeness = "Non défini" if profile.completeness_rate is None else f"{profile.completeness_rate:.2%}"
@@ -233,6 +237,10 @@ def profile_to_markdown(
     lines = [
         "# Rapport de profilage",
         "",
+    ]
+    if dataset_name is not None:
+        lines.append(f"- Dataset : {dataset_name.replace(chr(92), '/').rsplit('/', 1)[-1]}")
+    lines.extend([
         f"- Lignes : {profile.row_count}",
         f"- Colonnes : {profile.column_count}",
         f"- Doublons complets : {profile.exact_duplicate_rows}",
@@ -244,7 +252,7 @@ def profile_to_markdown(
         "",
         "| Colonne | Type probable | Manquants | Distincts | Constante | Vide |",
         "|---|---|---:|---:|:---:|:---:|",
-    ]
+    ])
     for column in profile.columns:
         safe_name = column.name.replace("|", "\\|")
         missing = "Non défini" if column.missing_rate is None else f"{column.missing_count} ({column.missing_rate:.1%})"

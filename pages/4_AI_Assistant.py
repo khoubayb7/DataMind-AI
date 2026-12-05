@@ -16,6 +16,13 @@ from src.ai.text_to_sql import AssistantStatus, TextToSQLService, TextToSQLError
 from src.database.duckdb_manager import DuckDBManager
 from src.ingestion.schema_detector import detect_schema
 from src.ui.layout import apply_theme, render_sidebar_status
+from src.ui.history import (
+    analysis_report_markdown,
+    append_history_entry,
+    clear_history,
+    dataframe_to_csv,
+    new_history_entry,
+)
 from src.visualization.chart_generator import generate_chart
 
 
@@ -29,6 +36,7 @@ manager = st.session_state.get("duckdb_manager")
 if not isinstance(dataframe, pd.DataFrame) or not isinstance(manager, DuckDBManager):
     st.info("Importez d’abord un fichier depuis la page Accueil / Import.")
     st.stop()
+st.caption(f"Dataset utilisé : {st.session_state.get('dataset_name', 'dataset actif')} · {len(dataframe):,} lignes")
 
 try:
     settings = LLMSettings.from_environment()
@@ -69,13 +77,20 @@ question = question or pending_question
 
 history = st.session_state.setdefault("ai_history", [])
 if question:
-    entry: dict[str, object] = {"question": question, "status": "error"}
+    entry = new_history_entry(question, status="error", validation_status="Non exécutée")
     try:
         model = create_llm_engine(settings)
         answer = TextToSQLService(manager, dataframe, model).ask(question)
         entry.update(
             {
                 "status": answer.status.value,
+                "validation_status": (
+                    "Validée et exécutée"
+                    if answer.status == AssistantStatus.READY
+                    else "Rejetée"
+                    if answer.status == AssistantStatus.VALIDATION_REJECTED
+                    else "Non exécutée"
+                ),
                 "sql": answer.sql,
                 "explanation": answer.explanation,
                 "clarification_question": answer.clarification_question,
@@ -133,14 +148,13 @@ if question:
                 entry["summary_error"] = str(error)
     except (LLMConfigurationError, LLMError, TextToSQLError, ValueError) as error:
         entry["explanation"] = str(error)
-    history.append(entry)
-    st.session_state["ai_history"] = history[-20:]
+    append_history_entry(st.session_state, entry)
 
 history = st.session_state.get("ai_history", [])
 if history:
     clear_col, _ = st.columns([1, 5])
     if clear_col.button("Effacer la conversation"):
-        st.session_state["ai_history"] = []
+        clear_history(st.session_state)
         st.rerun()
 
 for index, entry in enumerate(history):
@@ -148,6 +162,10 @@ for index, entry in enumerate(history):
         st.write(entry["question"])
     with st.chat_message("assistant"):
         status = entry.get("status")
+        st.caption(
+            f"{entry.get('timestamp', 'Date inconnue')} · "
+            f"Validation : {entry.get('validation_status', 'Non exécutée')}"
+        )
         if status == AssistantStatus.READY.value:
             st.markdown(f"**{entry.get('explanation', 'Analyse exécutée.')}**")
             st.caption("Statut : requête validée, exécutée et bornée par DuckDB.")
@@ -158,10 +176,21 @@ for index, entry in enumerate(history):
                 st.dataframe(results, width="stretch", hide_index=True)
                 st.download_button(
                     "Télécharger le résultat CSV",
-                    results.to_csv(index=False).encode("utf-8-sig"),
+                    dataframe_to_csv(results),
                     file_name=f"resultat_analyse_{index + 1}.csv",
                     mime="text/csv",
                     key=f"download_result_{index}",
+                )
+                report = analysis_report_markdown(
+                    dataset_name=str(st.session_state.get("dataset_name", "dataset actif")),
+                    entry=entry,
+                )
+                st.download_button(
+                    "Télécharger le rapport d’analyse",
+                    report.encode("utf-8"),
+                    file_name=f"rapport_analyse_{index + 1}.md",
+                    mime="text/markdown",
+                    key=f"download_report_{index}",
                 )
                 chart_choice = st.selectbox(
                     "Graphique",

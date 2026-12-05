@@ -5,6 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from src.database.duckdb_manager import DuckDBManager
+from src.ui.session_state import clear_dataset
 
 
 def format_count(value: int) -> str:
@@ -46,9 +47,17 @@ def render_sidebar_status() -> None:
             st.success("Dataset actif")
             st.caption(str(st.session_state.get("dataset_name", "Dataset importé")))
             st.caption(f"{format_count(len(dataframe))} lignes · {format_count(len(dataframe.columns))} colonnes")
-        if st.button("Effacer les données de cette session", width="stretch"):
-            manager = st.session_state.get("duckdb_manager")
-            if isinstance(manager, DuckDBManager):
-                manager.close()
-            st.session_state.clear()
-            st.rerun()
+        if dataframe is not None:
+            if st.button("Réinitialiser le dataset actif", width="stretch"):
+                st.session_state["confirm_dataset_reset"] = True
+            if st.session_state.get("confirm_dataset_reset", False):
+                st.warning("Cette action ferme la base en mémoire et efface les données et l’historique de cette session.")
+                confirmed = st.checkbox("Je confirme la réinitialisation", key="confirm_dataset_reset_checkbox")
+                confirm_col, cancel_col = st.columns(2)
+                if confirm_col.button("Confirmer", disabled=not confirmed, width="stretch"):
+                    clear_dataset(st.session_state)
+                    st.rerun()
+                if cancel_col.button("Annuler", width="stretch"):
+                    st.session_state.pop("confirm_dataset_reset", None)
+                    st.session_state.pop("confirm_dataset_reset_checkbox", None)
+                    st.rerun()

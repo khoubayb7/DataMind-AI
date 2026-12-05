@@ -5,6 +5,7 @@ import pandas as pd
 from src.database.duckdb_manager import DuckDBManager
 from src.ingestion.file_loader import load_dataset
 from src.ui.session_state import clear_dataset, install_dataset, sync_cleaning_revision
+from src.ui.history import clear_history, new_history_entry, append_history_entry
 
 
 def test_install_replaces_dataset_and_resets_session_context(tmp_path) -> None:
@@ -28,6 +29,32 @@ def test_install_replaces_dataset_and_resets_session_context(tmp_path) -> None:
     assert tuple(column.name for column in schema) == ("name", "amount")
     pd.testing.assert_frame_equal(state["raw_dataframe"], dataframe)
     manager.close()
+
+
+def test_new_upload_replaces_dataset_and_drops_old_history(tmp_path) -> None:
+    first_path = tmp_path / "first.csv"
+    second_path = tmp_path / "second.csv"
+    first_path.write_text("x\n1\n", encoding="utf-8")
+    second_path.write_text("y\n2\n", encoding="utf-8")
+    first_frame, first_metadata = load_dataset(first_path)
+    second_frame, second_metadata = load_dataset(second_path)
+    state = {}
+    first_manager, _ = install_dataset(state, first_frame, first_metadata)
+    append_history_entry(state, new_history_entry("ancienne question", status="ready"))
+
+    second_manager, _ = install_dataset(state, second_frame, second_metadata)
+    assert first_manager._closed
+    assert state["dataset_name"] == "second.csv"
+    assert state["ai_history"] == []
+    pd.testing.assert_frame_equal(state["active_dataframe"], second_frame)
+    second_manager.close()
+
+
+def test_clear_history_removes_session_conversation_only() -> None:
+    state = {"ai_history": [new_history_entry("question", status="ready")], "dataset_name": "data.csv"}
+    clear_history(state)
+    assert state["ai_history"] == []
+    assert state["dataset_name"] == "data.csv"
 
 
 def test_approved_cleaning_revision_updates_active_duckdb_table() -> None:

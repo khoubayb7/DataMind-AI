@@ -49,7 +49,10 @@ def _read_source(source: str | Path | BinaryIO) -> tuple[str, bytes]:
         path = Path(source)
         if not path.exists() or not path.is_file():
             raise IngestionError(f"Le fichier « {path.name} » est introuvable.")
-        return path.name, path.read_bytes()
+        try:
+            return path.name, path.read_bytes()
+        except OSError as exc:
+            raise IngestionError(f"Impossible de lire le fichier « {path.name} ».") from None
 
     name = getattr(source, "name", "fichier_sans_nom")
     if hasattr(source, "seek"):
@@ -57,7 +60,11 @@ def _read_source(source: str | Path | BinaryIO) -> tuple[str, bytes]:
             source.seek(0)
         except (OSError, ValueError):
             pass
-    payload = source.read()
+    try:
+        payload = source.read()
+    except (OSError, ValueError) as exc:
+        safe_name = Path(str(name)).name
+        raise IngestionError(f"Impossible de lire le fichier « {safe_name} ».") from None
     if isinstance(payload, str):
         payload = payload.encode("utf-8")
     if not isinstance(payload, bytes):

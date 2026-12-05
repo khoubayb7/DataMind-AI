@@ -62,6 +62,15 @@ def test_profile_zero_cells_has_undefined_completeness() -> None:
     assert profile.completeness_rate is None
 
 
+def test_profile_exports_identify_dataset_without_exporting_local_path() -> None:
+    profile = profile_dataframe(pd.DataFrame({"value": [1]}))
+    exported = json.loads(profile_to_json(profile, dataset_name=r"C:\private\sample.csv"))
+    markdown = profile_to_markdown(profile, dataset_name=r"C:\private\sample.csv")
+    assert exported["dataset_name"] == "sample.csv"
+    assert "sample.csv" in markdown
+    assert "C:\\private" not in markdown
+
+
 def test_profile_serializes_deterministically_to_json_and_markdown() -> None:
     profile = profile_dataframe(pd.DataFrame({"montant": ["10", "20"]}))
     anomalies = anomalies_to_dict(detect_anomalies(pd.DataFrame({"montant": ["1", "2", "3", "4", "100"]})))

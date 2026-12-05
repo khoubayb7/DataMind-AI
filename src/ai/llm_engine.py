@@ -88,13 +88,19 @@ class GroqEngine:
                 message = "Quota ou limite de requêtes Groq atteint ; réessayez plus tard."
             elif status == 400:
                 message = "Groq a refusé le format de requête ou de réponse. Vérifiez le modèle configuré."
-            elif status in (408, 504) or exc.__class__.__name__.lower().endswith("timeout"):
+            elif (
+                status in (408, 504)
+                or isinstance(exc, TimeoutError)
+                or exc.__class__.__name__.lower().endswith("timeout")
+            ):
                 message = "Le délai de réponse du fournisseur Groq est dépassé."
             elif status is not None and status >= 500:
                 message = "Le service Groq est momentanément indisponible."
             else:
                 message = "Impossible de joindre le fournisseur Groq. Vérifiez la connexion et la configuration."
-            raise LLMError(message) from exc
+            # Provider exceptions can contain request details; keep them out of
+            # user-facing tracebacks as well as the safe error message.
+            raise LLMError(message) from None
 
 
 def create_llm_engine(settings: LLMSettings | None = None) -> LanguageModel:
