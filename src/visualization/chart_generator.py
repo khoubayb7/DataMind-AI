@@ -222,7 +222,14 @@ def generate_chart(
             xaxis_title=x_label or x_column,
             yaxis_title=("Nombre de résultats" if chart_type == "histogram" else y_axis_label if chart_type != "pie" else None),
             legend_title_text=x_label or x_column if chart_type == "pie" else None,
+            colorway=["#84A98C", "#CAD2C5", "#52796F", "#A3B18A", "#E7EDE3"],
+            paper_bgcolor="#2F3E46",
+            plot_bgcolor="#354F52",
+            font={"color": "#CAD2C5"},
+            title_font={"color": "#E7EDE3"},
         )
+        figure.update_xaxes(gridcolor="rgba(202, 210, 197, .14)", zerolinecolor="rgba(202, 210, 197, .28)")
+        figure.update_yaxes(gridcolor="rgba(202, 210, 197, .14)", zerolinecolor="rgba(202, 210, 197, .28)")
         if chart_type == "pie":
             figure.update_traces(textposition="inside", textinfo="label+percent")
         if excluded_null_rows:

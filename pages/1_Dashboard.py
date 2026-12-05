@@ -14,16 +14,16 @@ from src.visualization.chart_generator import generate_chart
 
 apply_theme()
 render_sidebar_status()
-st.title("Dashboard exploratoire")
+st.title("Tableau de bord")
 
 dataframe = st.session_state.get("active_dataframe")
 if not isinstance(dataframe, pd.DataFrame):
-    st.info("Importez un dataset depuis la page Accueil / Import pour afficher le dashboard.")
+    st.info("Aucun fichier n’est chargé. Ouvrez « Accueil / Import » pour commencer.")
     st.stop()
 
 st.caption(
-    f"Dataset actif : {st.session_state.get('dataset_name', 'dataset')} · "
-    f"Version de données {st.session_state.get('dataset_revision', 0)}"
+    f"Fichier analysé : {st.session_state.get('dataset_name', 'fichier chargé')} · "
+    f"Version des données : {st.session_state.get('dataset_revision', 0)}"
 )
 
 schema = detect_schema(dataframe)
@@ -103,7 +103,7 @@ if snapshot.value_by_category is not None and not snapshot.value_by_category.emp
     else:
         left.info("Aucun graphique pertinent pour la répartition des mesures.")
 else:
-    left.info("La répartition numérique par catégorie n’est pas disponible pour ce dataset.")
+    left.info("La répartition des montants par catégorie n’est pas disponible pour ce fichier.")
 
 if snapshot.category_counts is not None and not snapshot.category_counts.empty:
     chart = generate_chart(
@@ -118,4 +118,4 @@ if snapshot.category_counts is not None and not snapshot.category_counts.empty:
 else:
     right.info("Aucune distribution catégorielle n’est disponible.")
 
-st.caption("Les indicateurs sont recalculés sur la version active et les filtres sélectionnés. Les montants utilisent TRY_CAST côté DuckDB ; les identifiants sont exclus des mesures.")
+st.caption("Les indicateurs suivent la version des données et les filtres choisis. Les identifiants ne sont pas utilisés comme des montants.")

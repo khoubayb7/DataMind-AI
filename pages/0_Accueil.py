@@ -15,27 +15,28 @@ apply_theme()
 render_sidebar_status()
 
 st.title("DataMind AI")
-st.markdown("### Explorez vos données, avec des résultats traçables")
+st.markdown("### Importez, comprenez et explorez vos données")
 st.write(
-    "Importez un fichier tabulaire pour en examiner la qualité, préparer les données de façon contrôlée, "
-    "puis poser des questions analytiques en langage naturel."
+    "Chargez un fichier CSV ou Excel pour vérifier sa qualité, explorer ses indicateurs et poser des questions en français. "
+    "Chaque résultat reste lié aux données et à la requête qui l’a produit."
 )
-st.caption("CSV et XLSX · traitement en mémoire · aucune modification du fichier d’origine")
+st.caption("Le fichier d’origine n’est pas modifié. Les données sont gardées en mémoire pendant cette session.")
 
 active = st.session_state.get("active_dataframe")
 has_dataset = isinstance(active, pd.DataFrame)
 if has_dataset:
     st.info(
-        f"Dataset actif : **{st.session_state.get('dataset_name', 'fichier importé')}** — "
+        f"Fichier actuellement chargé : **{st.session_state.get('dataset_name', 'fichier importé')}** — "
         f"{len(active):,} lignes × {len(active.columns):,} colonnes."
     )
 
 uploaded = st.file_uploader(
-    "Choisir un fichier à analyser",
+    "Fichier CSV ou Excel à analyser",
     type=("csv", "xlsx"),
     accept_multiple_files=False,
-    help="Le fichier est lu dans la session courante et n’est pas enregistré par DataMind AI.",
+    help="Déposez votre fichier dans la zone ou utilisez le bouton de sélection. Il n’est pas enregistré par DataMind AI.",
 )
+st.caption("Choisissez un fichier ci-dessus, puis cliquez sur « Charger le fichier et commencer l’analyse ».")
 
 if uploaded is not None:
     extension = uploaded.name.rsplit(".", maxsplit=1)[-1].lower()
@@ -63,12 +64,12 @@ if uploaded is not None:
     confirmed_replacement = True
     if has_dataset:
         confirmed_replacement = st.checkbox(
-            "Remplacer le dataset actif et réinitialiser son historique et ses transformations",
+            "Remplacer le fichier chargé et effacer son historique et ses transformations",
             key="confirm_dataset_replacement",
         )
 
     if st.button(
-        "Importer le fichier",
+        "Charger le fichier et commencer l’analyse",
         type="primary",
         disabled=has_dataset and not confirmed_replacement,
         width="content",
@@ -77,15 +78,25 @@ if uploaded is not None:
             dataframe, metadata = load_dataset(uploaded, delimiter=delimiter, sheet_name=sheet)
             _, schema = install_dataset(st.session_state, dataframe, metadata)
             st.success(
-                f"Import réussi : {metadata.row_count:,} lignes et {metadata.column_count:,} colonnes. "
-                "Le dataset est prêt pour le profilage."
+                f"Fichier chargé : {metadata.row_count:,} lignes et {metadata.column_count:,} colonnes. "
+                "Vous pouvez maintenant consulter le profil et le tableau de bord."
             )
-            st.caption(
-                f"{metadata.file_name} · {uploaded.size:,} octets · "
-                f"Encodage : {metadata.encoding or 'non applicable'} · "
-                f"Séparateur : {metadata.delimiter or 'non applicable'} · "
-                f"Feuille : {metadata.sheet_name or 'non applicable'}"
-            )
+            if metadata.delimiter:
+                delimiter_label = {";": "point-virgule", ",": "virgule", "\t": "tabulation"}.get(
+                    metadata.delimiter, metadata.delimiter
+                )
+                encoding_label = {
+                    "cp1252": "Windows-1252",
+                    "utf-8-sig": "UTF-8 avec signature",
+                    "utf-8": "UTF-8",
+                }.get((metadata.encoding or "").lower(), metadata.encoding or "détecté automatiquement")
+                st.caption(
+                    f"{metadata.file_name} · {uploaded.size / 1024:.1f} Ko · "
+                    f"texte séparé par {delimiter_label} · encodage {encoding_label}"
+                )
+            else:
+                sheet_label = f" · Feuille : {metadata.sheet_name}" if metadata.sheet_name else ""
+                st.caption(f"{metadata.file_name} · {uploaded.size / 1024:.1f} Ko · classeur Excel{sheet_label}")
             if metadata.warnings:
                 for warning in metadata.warnings:
                     st.warning(warning)
@@ -100,7 +111,7 @@ if isinstance(dataframe, pd.DataFrame) and dataframe.shape[1] > 0:
     if metadata is not None:
         st.caption(
             f"{metadata.file_name} · {metadata.row_count:,} lignes · "
-            f"{metadata.column_count:,} colonnes · table analytique DuckDB : `dataset`"
+            f"{metadata.column_count:,} colonnes · table locale d’analyse : `dataset`"
         )
     st.dataframe(dataframe.head(10), width="stretch", hide_index=True)
     with st.expander("Schéma physique DuckDB"):
@@ -111,7 +122,7 @@ if isinstance(dataframe, pd.DataFrame) and dataframe.shape[1] > 0:
                 width="stretch",
                 hide_index=True,
             )
-    st.markdown("Utilisez la navigation latérale pour consulter le **Dashboard**, le **Profiling**, le **Cleaning** ou l’**Assistant IA**.")
+    st.markdown("Utilisez le menu à gauche pour ouvrir le **Tableau de bord**, le **Profil des données**, le **Nettoyage** ou l’**Assistant IA**.")
 else:
     st.markdown("#### Pour commencer")
-    st.write("1. Importez un CSV ou un classeur Excel.  2. Consultez le diagnostic.  3. Explorez ou questionnez vos données.")
+    st.write("1. Chargez un fichier CSV ou Excel.  2. Consultez son profil.  3. Explorez les indicateurs ou posez une question à l’assistant.")

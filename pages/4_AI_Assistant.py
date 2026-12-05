@@ -22,12 +22,12 @@ from src.visualization.chart_generator import generate_chart
 apply_theme()
 render_sidebar_status()
 st.title("Assistant IA")
-st.write("Posez une question sur le dataset actif. Le SQL, son statut de validation et les résultats restent consultables.")
+st.write("Posez une question sur le fichier chargé. Vous pourrez consulter la requête, son statut et les résultats qui justifient la réponse.")
 
 dataframe = st.session_state.get("active_dataframe")
 manager = st.session_state.get("duckdb_manager")
 if not isinstance(dataframe, pd.DataFrame) or not isinstance(manager, DuckDBManager):
-    st.info("Importez d’abord un fichier depuis la page Accueil / Import.")
+    st.info("Aucun fichier n’est chargé. Ouvrez « Accueil / Import » pour commencer une analyse avec l’assistant.")
     st.stop()
 
 try:
@@ -37,9 +37,12 @@ except LLMConfigurationError as error:
     st.warning(f"Configuration Groq invalide : {error}")
 
 if settings is None or not settings.api_key:
-    st.warning("Groq n’est pas configuré. Copiez `.env.example` vers `.env` et renseignez `GROQ_API_KEY` pour poser une question.")
+    st.warning("L’assistant IA n’est pas configuré. Copiez `.env.example` vers `.env`, puis ajoutez votre clé Groq dans `GROQ_API_KEY`.")
 else:
-    st.caption(f"Fournisseur : Groq · Modèle : {settings.model} · Données conservées dans cette session")
+    st.caption(
+        f"Assistant connecté à Groq · Modèle : {settings.model}. "
+        "Le fichier reste en mémoire pendant cette session ; votre question, le schéma et un petit échantillon de données sont envoyés à Groq pour produire la réponse."
+    )
 
 columns = {item.name: item for item in detect_schema(dataframe)}
 numeric = [name for name, item in columns.items() if item.logical_type == "numeric_measure"]
@@ -55,15 +58,15 @@ if categories and numeric:
 if categories:
     suggestions.append(f"Combien de valeurs distinctes contient {categories[0]} ?")
 if not suggestions:
-    suggestions.append("Combien de lignes contient le dataset ?")
+    suggestions.append("Combien de lignes contient le fichier ?")
 
-st.markdown("**Questions suggérées**")
+st.markdown("**Exemples de questions**")
 suggestion_columns = st.columns(min(3, len(suggestions)))
 for index, suggestion in enumerate(suggestions[:3]):
     if suggestion_columns[index].button(suggestion, key=f"suggestion_{index}", width="stretch"):
         st.session_state["ai_pending_question"] = suggestion
 
-question = st.chat_input("Écrivez votre question analytique…", max_chars=2_000)
+question = st.chat_input("Ex. : quel est le montant total des aides ?", max_chars=2_000)
 pending_question = st.session_state.pop("ai_pending_question", None)
 question = question or pending_question
 
@@ -92,7 +95,7 @@ if question:
                 or dataframe[column].astype("string").str.strip().eq("").all()
             ]
             limits = [
-                "Les résultats décrivent uniquement le dataset chargé et ne peuvent être généralisés à une population plus large.",
+                "Les résultats décrivent uniquement le fichier chargé et ne peuvent pas être généralisés à une population plus large.",
                 "Une analyse descriptive ne permet pas d’établir une causalité.",
             ]
             if (
@@ -111,7 +114,7 @@ if question:
                     execution_status="succeeded",
                     results=answer.results,
                     metadata={
-                        "dataset_name": st.session_state.get("dataset_name", "dataset actif"),
+                        "dataset_name": st.session_state.get("dataset_name", "fichier chargé"),
                         "dataset_row_count": len(dataframe),
                         "fully_missing_columns": missing_columns,
                         "result_truncated": bool(
@@ -218,7 +221,7 @@ for index, entry in enumerate(history):
                 with st.expander("Consulter la proposition rejetée"):
                     st.code(str(entry["sql"]), language="sql")
         elif status == AssistantStatus.OUT_OF_SCOPE.value:
-            st.info(str(entry.get("explanation", "Cette demande ne relève pas d’une analyse du dataset.")))
+            st.info(str(entry.get("explanation", "Cette demande ne porte pas sur l’analyse du fichier chargé.")))
         elif status == AssistantStatus.REJECTED_REQUEST.value:
             st.warning(str(entry.get("explanation", "Les demandes de modification ne sont pas exécutées.")))
         else:

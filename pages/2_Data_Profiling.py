@@ -12,16 +12,16 @@ from src.ui.layout import apply_theme, render_sidebar_status
 
 apply_theme()
 render_sidebar_status()
-st.title("Data Profiling")
+st.title("Profil des données")
 
 dataframe = st.session_state.get("active_dataframe")
 if not isinstance(dataframe, pd.DataFrame):
-    st.info("Importez un dataset depuis la page Accueil / Import pour lancer le profilage.")
+    st.info("Aucun fichier n’est chargé. Ouvrez « Accueil / Import » pour examiner la qualité des données.")
     st.stop()
 
 st.caption(
-    f"Dataset : {st.session_state.get('dataset_name', 'dataset actif')} · "
-    f"Version active : {st.session_state.get('dataset_revision', 0)}"
+    f"Fichier : {st.session_state.get('dataset_name', 'fichier chargé')} · "
+    f"Version analysée : {st.session_state.get('dataset_revision', 0)}"
 )
 profile = profile_dataframe(dataframe)
 anomalies = anomalies_to_dict(detect_anomalies(dataframe))
@@ -81,7 +81,7 @@ with quality_tab:
         ]
     ).sort_values("Valeurs manquantes", ascending=False)
     st.dataframe(missing_frame, width="stretch", hide_index=True)
-    st.caption("Les chaînes vides ou composées d’espaces comptent comme manquantes dans le profil, sans être modifiées dans le dataset.")
+    st.caption("Les cellules vides ou contenant seulement des espaces sont comptées comme manquantes. Les données d’origine ne sont pas modifiées.")
     categorical = [item for item in profile.columns if item.category_frequencies]
     if categorical:
         selected = st.selectbox("Fréquences catégorielles", [item.name for item in categorical])

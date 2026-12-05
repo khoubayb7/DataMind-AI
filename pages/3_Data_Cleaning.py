@@ -16,14 +16,14 @@ from src.ui.session_state import sync_cleaning_revision
 
 apply_theme()
 render_sidebar_status()
-st.title("Nettoyage contrôlé")
+st.title("Nettoyage des données")
 session = st.session_state.get("cleaning_session")
 if not isinstance(session, CleaningSession):
-    st.info("Importez d’abord un fichier depuis la page d’accueil. La session de nettoyage sera créée à l’import.")
+    st.info("Aucun fichier n’est chargé. Importez un fichier depuis « Accueil / Import » pour accéder au nettoyage.")
     st.stop()
 
 st.caption(
-    f"Dataset : {st.session_state.get('dataset_name', 'dataset importé')} · "
+    f"Fichier : {st.session_state.get('dataset_name', 'fichier importé')} · "
     f"Version transformée : {session.transformed_dataframe.shape[0]} lignes × "
     f"{session.transformed_dataframe.shape[1]} colonnes · version {session.revision}"
 )
@@ -198,7 +198,7 @@ if journal:
         mime="application/json",
     )
 else:
-    st.caption("Aucune opération n’a encore été confirmée ou refusée.")
+    st.caption("Aucune transformation n’a encore été acceptée ou refusée.")
 
 if st.button("Restaurer la version brute", help="Remplace la version transformée par la copie initiale préservée."):
     try:
