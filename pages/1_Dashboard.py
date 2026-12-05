@@ -1,121 +1,219 @@
-"""Exploratory dashboard composed from profiling, DuckDB, and chart modules."""
+"""Interactive analytical dashboards for the active dataset."""
 
 from __future__ import annotations
 
 import pandas as pd
+import plotly.express as px
 import streamlit as st
 
 from src.dashboard.dashboard_service import build_dashboard_snapshot
-from src.database.duckdb_manager import DatabaseError
 from src.ingestion.schema_detector import detect_schema
 from src.ui.layout import apply_theme, format_number, render_sidebar_status
-from src.visualization.chart_generator import generate_chart
+
+_chart_counter = 0
+
+
+def show_chart(figure) -> None:
+    global _chart_counter
+    _chart_counter += 1
+    st.plotly_chart(figure, width="stretch", key=f"dashboard_plot_{_chart_counter}")
 
 
 apply_theme()
 render_sidebar_status()
 st.title("Dashboard exploratoire")
-
 dataframe = st.session_state.get("active_dataframe")
 if not isinstance(dataframe, pd.DataFrame):
     st.info("Importez un dataset depuis la page Accueil / Import pour afficher le dashboard.")
     st.stop()
 
-st.caption(
-    f"Dataset actif : {st.session_state.get('dataset_name', 'dataset')} · "
-    f"Version de données {st.session_state.get('dataset_revision', 0)}"
-)
-
+st.caption(f"Dataset actif : {st.session_state.get('dataset_name', 'dataset')} · Version {st.session_state.get('dataset_revision', 0)}")
 schema = detect_schema(dataframe)
-filter_columns = [
-    item.name for item in schema
-    if item.logical_type == "categorical" and item.distinct_count > 1
-]
-filter_column = None
-selected_values: tuple[str, ...] = ()
-with st.expander("Filtres", expanded=False):
-    if filter_columns:
-        selected_name = st.selectbox("Filtrer par catégorie", ["Aucun"] + filter_columns)
-        if selected_name != "Aucun":
-            filter_column = selected_name
-            options = sorted(
-                str(value) for value in dataframe[filter_column].dropna().unique()
-            )
-            chosen = st.multiselect("Valeurs à inclure", options)
-            if chosen:
-                selected_values = tuple(chosen)
+categories = [item.name for item in schema if item.logical_type == "categorical" and item.distinct_count > 1]
+amount_candidates = [item.name for item in schema if item.logical_type == "numeric_measure"]
+beneficiary = next((str(c) for c in dataframe.columns if any(x in str(c).lower() for x in ("beneficiaire", "recipient", "beneficiary"))), None)
+date_column = next((str(c) for c in dataframe.columns if "date" in str(c).lower() and "reference" not in str(c).lower() and "ref" not in str(c).lower()), None)
+
+filters: dict[str, tuple[str, ...]] = {}
+amount_min = amount_max = None
+date_range = None
+with st.expander("Filtres du dashboard", expanded=False):
+    columns = st.columns(min(max(len(categories), 1), 3))
+    for index, column in enumerate(categories):
+        with columns[index % len(columns)]:
+            options = sorted(str(value) for value in dataframe[column].dropna().unique() if str(value).strip())
+            selected = st.multiselect(column, options, key=f"dashboard_filter_{column}")
+            if selected:
+                filters[column] = tuple(selected)
+
+    if amount_candidates:
+        amount_column = next((c for c in amount_candidates if any(k in c.lower() for k in ("montant", "amount", "total", "value"))), amount_candidates[0])
+        raw_amounts = pd.to_numeric(dataframe[amount_column].astype("string").str.replace(",", ".", regex=False), errors="coerce").dropna()
+        if not raw_amounts.empty:
+            low, high = float(raw_amounts.min()), float(raw_amounts.max())
+            if low < high:
+                amount_min, amount_max = st.slider("Plage de montant", min_value=low, max_value=high, value=(low, high), key="dashboard_amount_range")
+    if date_column:
+        series = dataframe[date_column]
+        parsed = pd.to_datetime(series, format="%d/%m/%Y", errors="coerce")
+        iso = parsed.isna()
+        parsed.loc[iso] = pd.to_datetime(series.loc[iso], format="%Y-%m-%d", errors="coerce")
+        valid_dates = parsed.dropna()
+        if valid_dates.nunique() > 1:
+            date_range = st.date_input("Période", value=(valid_dates.min().date(), valid_dates.max().date()), key="dashboard_date_range")
+            if isinstance(date_range, tuple) and len(date_range) == 2:
+                date_range = (date_range[0].isoformat(), date_range[1].isoformat())
             else:
-                filter_column = None
-                st.caption("Aucune sélection : toutes les catégories restent incluses.")
-    else:
-        st.caption("Aucune colonne catégorielle adaptée au filtrage n’a été détectée.")
+                date_range = None
+
+    if st.button("Réinitialiser les filtres", key="dashboard_reset_filters"):
+        for key in list(st.session_state):
+            if key.startswith("dashboard_filter_") or key in {"dashboard_amount_range", "dashboard_date_range"}:
+                st.session_state.pop(key, None)
+        st.rerun()
 
 try:
-    snapshot = build_dashboard_snapshot(
-        dataframe,
-        filter_column=filter_column,
-        selected_values=selected_values,
-    )
-except (DatabaseError, ValueError) as error:
-    st.error(f"Le dashboard n’a pas pu être calculé : {error}")
+    snapshot = build_dashboard_snapshot(dataframe, filters=filters, amount_min=amount_min, amount_max=amount_max, date_range=date_range)
+except (ValueError, TypeError) as error:
+    st.error(f"Impossible de calculer le dashboard : {error}")
     st.stop()
 
-profile = snapshot.profile
-st.caption(
-    f"Vue affichée : {profile.row_count:,} lignes · filtres actifs : "
-    f"{filter_column or 'aucun'}"
-)
+st.caption(f"Vue filtrée : {snapshot.profile.row_count:,} lignes · {len(snapshot.frame.columns)} colonnes · filtres actifs : {', '.join(snapshot.filters_applied) or 'aucun'}")
+money = lambda value: "Non disponible" if value is None else format_number(value)
+beneficiary_count = snapshot.distinct_count if snapshot.beneficiary_column else None
+nature_column = next((str(c) for c in dataframe.columns if "nature" in str(c).lower()), None)
+category_count = snapshot.frame[nature_column].replace("", pd.NA).nunique(dropna=True) if nature_column else (snapshot.frame[snapshot.category_column].replace("", pd.NA).nunique(dropna=True) if snapshot.category_column else None)
+metrics = st.columns(6)
+metrics[0].metric("Subventions", f"{snapshot.profile.row_count:,}")
+metrics[1].metric(f"Montant total · {snapshot.numeric_column or '—'}", money(snapshot.total))
+metrics[2].metric("Montant moyen", money(snapshot.average))
+metrics[3].metric("Montant médian", money(snapshot.median))
+metrics[4].metric("Bénéficiaires distincts", "Non disponible" if beneficiary_count is None else f"{beneficiary_count:,}")
+metrics[5].metric("Natures / catégories", "Non disponible" if category_count is None else f"{category_count:,}")
 
-completeness = "Non disponible" if profile.completeness_rate is None else f"{profile.completeness_rate:.1%}"
-missing = "Non disponible" if profile.missing_rate is None else f"{profile.missing_rate:.1%}"
-kpi_columns = st.columns(4)
-kpi_columns[0].metric("Lignes", f"{profile.row_count:,}")
-kpi_columns[1].metric("Colonnes", f"{profile.column_count:,}")
-kpi_columns[2].metric("Complétude", completeness, help=profile.completeness_formula)
-kpi_columns[3].metric("Doublons exacts", f"{profile.exact_duplicate_rows:,}")
+if snapshot.profile.row_count == 0:
+    st.warning("Aucune ligne ne correspond aux filtres sélectionnés. Élargissez ou réinitialisez les filtres.")
+    st.stop()
 
-if snapshot.numeric_column:
-    numeric_kpis = st.columns(3)
-    total_label = f"Total · {snapshot.numeric_column}"
-    numeric_kpis[0].metric(total_label, "Non disponible" if snapshot.total is None else format_number(snapshot.total))
-    numeric_kpis[1].metric(f"Moyenne · {snapshot.numeric_column}", "Non disponible" if snapshot.average is None else format_number(snapshot.average))
-    numeric_kpis[2].metric(f"Médiane · {snapshot.numeric_column}", "Non disponible" if snapshot.median is None else format_number(snapshot.median))
-else:
-    st.info("Aucune mesure numérique probable : les indicateurs de montant ne sont pas disponibles.")
-
-if snapshot.distinct_column:
-    st.caption(
-        f"Valeurs distinctes de {snapshot.distinct_column} : "
-        f"{snapshot.distinct_count if snapshot.distinct_count is not None else 'Non disponible'}"
-    )
-if profile.missing_cells:
-    st.caption(f"Cellules manquantes : {profile.missing_cells:,} ({missing}).")
-
-left, right = st.columns(2)
-if snapshot.value_by_category is not None and not snapshot.value_by_category.empty:
-    chart = generate_chart(
-        snapshot.value_by_category,
-        title=f"{snapshot.numeric_column} par {snapshot.distinct_column}",
-        y_label=f"Somme de {snapshot.numeric_column}",
-    )
-    if chart.figure is not None:
-        left.plotly_chart(chart.figure, width="stretch")
+def render_bar(frame: pd.DataFrame, x: str, y: str, title: str, *, horizontal: bool = False, color: str | None = None, height: int = 390) -> None:
+    if frame.empty or x not in frame or y not in frame:
+        st.info("Les données disponibles ne permettent pas ce graphique.")
+        return
+    plot = frame.dropna(subset=[x, y]).copy()
+    if plot.empty:
+        st.info("Aucune valeur exploitable pour ce graphique.")
+        return
+    if horizontal:
+        plot = plot.sort_values(y, ascending=True)
+        fig = px.bar(plot, x=y, y=x, orientation="h", title=title, color=color if color in plot else None, color_discrete_sequence=["#176b87"], height=height, hover_data=[c for c in ("nombre", "montant_total", "montant_moyen") if c in plot])
+        fig.update_layout(xaxis_title=y, yaxis_title=x)
     else:
-        left.info("Aucun graphique pertinent pour la répartition des mesures.")
-else:
-    left.info("La répartition numérique par catégorie n’est pas disponible pour ce dataset.")
+        fig = px.bar(plot, x=x, y=y, title=title, color=color if color in plot else None, color_discrete_sequence=["#176b87"], height=height, hover_data=[c for c in ("nombre", "montant_total", "montant_moyen") if c in plot])
+        fig.update_layout(xaxis_title=x, yaxis_title=y)
+    fig.update_layout(margin=dict(l=15, r=15, t=55, b=15), title_font_size=18, hoverlabel_namelength=-1)
+    show_chart(fig)
 
-if snapshot.category_counts is not None and not snapshot.category_counts.empty:
-    chart = generate_chart(
-        snapshot.category_counts,
-        title=f"Nombre de lignes par {snapshot.filter_column}",
-        y_label="Nombre de lignes",
-    )
-    if chart.figure is not None:
-        right.plotly_chart(chart.figure, width="stretch")
+
+def ranked_title(label: str, frame: pd.DataFrame) -> str:
+    return f"{label} · top 10" if len(frame) >= 10 else label
+
+overview, financial, recipients, nature_tab, temporal, table_tab = st.tabs([
+    "Vue d’ensemble", "Analyse financière", "Bénéficiaires", "Natures et catégories", "Analyse temporelle", "Tableau détaillé"
+])
+
+with overview:
+    first, second = st.columns(2)
+    with first:
+        if not snapshot.by_beneficiary.empty and snapshot.beneficiary_column and snapshot.numeric_column:
+            render_bar(snapshot.by_beneficiary, snapshot.beneficiary_column, "montant_total", "Montant total par bénéficiaire", horizontal=True)
+        else:
+            st.info("Pas de colonne bénéficiaire et de mesure numérique identifiables.")
+    with second:
+        if not snapshot.by_category.empty and snapshot.category_column:
+            render_bar(snapshot.by_category, snapshot.category_column, "nombre", f"Nombre de subventions par {snapshot.category_column}")
+        else:
+            st.info("Aucune catégorie exploitable pour répartir les subventions.")
+    if snapshot.numeric_column and snapshot.numeric.notna().any():
+        fig = px.histogram(pd.DataFrame({snapshot.numeric_column: snapshot.numeric.dropna()}), x=snapshot.numeric_column, nbins=int(min(20, max(5, snapshot.numeric.notna().sum()))), title="Distribution des montants", labels={snapshot.numeric_column: snapshot.numeric_column}, color_discrete_sequence=["#43a6a1"], height=350)
+        fig.update_layout(yaxis_title="Nombre de subventions", margin=dict(l=15, r=15, t=55, b=15))
+        show_chart(fig)
+
+with financial:
+    if snapshot.numeric_column and snapshot.numeric.notna().any():
+        low, high = float(snapshot.numeric.min()), float(snapshot.numeric.max())
+        left, right = st.columns(2)
+        with left:
+            if not snapshot.by_category.empty and snapshot.category_column:
+                render_bar(snapshot.by_category, snapshot.category_column, "montant_total", f"Montant total par {snapshot.category_column}", horizontal=True)
+            elif not snapshot.by_beneficiary.empty and snapshot.beneficiary_column:
+                render_bar(snapshot.by_beneficiary.head(10), snapshot.beneficiary_column, "montant_total", "Montant total par bénéficiaire", horizontal=True)
+            else:
+                st.info("Aucune catégorie disponible pour comparer les montants.")
+        with right:
+            if snapshot.average is not None and snapshot.median is not None:
+                comparison = pd.DataFrame({"Statistique": ["Moyenne", "Médiane"], "Montant": [snapshot.average, snapshot.median]})
+                show_chart(px.bar(comparison, x="Statistique", y="Montant", title="Montant moyen et médian", color="Statistique", color_discrete_sequence=["#176b87", "#43a6a1"], height=390))
+            st.metric("Montant le plus faible", format_number(low))
+            st.metric("Montant le plus élevé", format_number(high))
+        if snapshot.total and not snapshot.by_beneficiary.empty:
+            shares = snapshot.by_beneficiary.head(5).copy()
+            shares["part_pct"] = shares["montant_total"] / snapshot.total * 100
+            if len(shares) <= 5:
+                fig = px.pie(shares, names=snapshot.beneficiary_column, values="montant_total", hole=0.48, title="Part du montant total · principaux bénéficiaires", height=390, color_discrete_sequence=px.colors.qualitative.Set2)
+                fig.update_traces(textposition="inside", textinfo="percent")
+                show_chart(fig)
     else:
-        right.info("Aucun graphique pertinent pour la distribution catégorielle.")
-else:
-    right.info("Aucune distribution catégorielle n’est disponible.")
+        st.info("Aucune mesure numérique disponible pour l’analyse financière.")
 
-st.caption("Les indicateurs sont recalculés sur la version active et les filtres sélectionnés. Les montants utilisent TRY_CAST côté DuckDB ; les identifiants sont exclus des mesures.")
+with recipients:
+    if snapshot.by_beneficiary.empty or not snapshot.beneficiary_column:
+        st.info("Aucune colonne bénéficiaire identifiable dans ce dataset.")
+    else:
+        st.caption("Le classement agrège les lignes par libellé de bénéficiaire ; les identifiants ne sont pas utilisés comme nombres.")
+        render_bar(snapshot.by_beneficiary.head(10), snapshot.beneficiary_column, "montant_total", ranked_title("Classement par montant total reçu", snapshot.by_beneficiary), horizontal=True)
+        left, right = st.columns(2)
+        with left:
+            render_bar(snapshot.by_beneficiary.head(10), snapshot.beneficiary_column, "nombre", ranked_title("Nombre de subventions par bénéficiaire", snapshot.by_beneficiary), horizontal=True)
+        with right:
+            render_bar(snapshot.by_beneficiary.head(10), snapshot.beneficiary_column, "montant_moyen", ranked_title("Montant moyen par subvention", snapshot.by_beneficiary), horizontal=True)
+        if snapshot.total and snapshot.total > 0:
+            top_share = float(snapshot.by_beneficiary.head(5)["montant_total"].sum() / snapshot.total * 100)
+            st.metric("Part du total reçue par les 5 premiers", f"{top_share:.1f} %")
+
+with nature_tab:
+    if snapshot.by_category.empty or not snapshot.category_column:
+        st.info("Aucune colonne de nature ou catégorie suffisamment renseignée n’a été détectée.")
+    else:
+        one, two = st.columns(2)
+        with one:
+            render_bar(snapshot.by_category, snapshot.category_column, "nombre", f"Nombre de subventions par {snapshot.category_column}")
+        with two:
+            render_bar(snapshot.by_category, snapshot.category_column, "montant_total", f"Montant total par {snapshot.category_column}")
+        st.dataframe(snapshot.by_category, width="stretch", hide_index=True)
+
+with temporal:
+    if snapshot.date_column is None or snapshot.date_summary.empty:
+        st.info("Aucune date métier suffisamment renseignée et interprétable n’est disponible. Les références de décision ne sont pas considérées comme des dates.")
+    else:
+        st.caption(f"Période calculée à partir de « {snapshot.date_column} » ; agrégation par année civile.")
+        left, right = st.columns(2)
+        with left:
+            show_chart(px.line(snapshot.date_summary, x="année", y="montant_total", markers=True, title="Évolution annuelle du montant total", color_discrete_sequence=["#176b87"], height=390))
+        with right:
+            render_bar(snapshot.date_summary, "année", "nombre_subventions", "Nombre de subventions par année")
+        st.dataframe(snapshot.date_summary, width="stretch", hide_index=True)
+
+with table_tab:
+    st.caption("Recherche textuelle sur les lignes filtrées. Le tableau accepte le tri par en-tête et l’utilisateur peut choisir les colonnes à afficher.")
+    query = st.text_input("Rechercher dans les données", key="dashboard_table_search")
+    selected_columns = st.multiselect("Colonnes affichées", list(snapshot.frame.columns), default=list(snapshot.frame.columns), key="dashboard_table_columns")
+    table = snapshot.frame.loc[:, selected_columns].copy() if selected_columns else pd.DataFrame(index=snapshot.frame.index)
+    if query.strip() and not table.empty:
+        matches = table.astype("string").apply(lambda column: column.str.contains(query.strip(), case=False, regex=False, na=False)).any(axis=1)
+        table = table.loc[matches]
+    st.caption(f"{len(table):,} ligne(s) affichée(s) après filtres et recherche.")
+    st.dataframe(table, width="stretch", hide_index=True, height=500)
+    st.download_button("Télécharger les lignes affichées (CSV)", data=table.to_csv(index=False).encode("utf-8-sig"), file_name="datamind_donnees_filtrees.csv", mime="text/csv", disabled=table.empty)
+
+st.caption(f"Complétude de la vue filtrée : {snapshot.profile.completeness_rate:.1%}" if snapshot.profile.completeness_rate is not None else "Complétude non disponible.")
+st.caption("Calculs descriptifs sur les lignes actuellement filtrées. Les valeurs manquantes des mesures restent exclues des agrégations ; aucune ligne source n’est modifiée. Les constats ne sont pas généralisables au-delà du périmètre observé.")

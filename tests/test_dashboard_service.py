@@ -66,3 +66,46 @@ def test_filter_with_no_matching_rows_does_not_crash(real_dataset) -> None:
     )
     assert snapshot.profile.row_count == 0
     assert snapshot.total is None
+
+
+def test_dashboard_exposes_dynamic_recipient_category_and_time_aggregates(real_dataset) -> None:
+    snapshot = build_dashboard_snapshot(real_dataset)
+    assert snapshot.beneficiary_column == "nomBeneficiaire"
+    assert snapshot.by_beneficiary["nombre"].sum() == len(real_dataset)
+    assert snapshot.by_beneficiary["montant_total"].sum() == pytest.approx(snapshot.total)
+    assert snapshot.category_column == "conditionsVersement"
+    assert snapshot.by_category["nombre"].sum() == len(real_dataset)
+    # dateConvention is a semantic date candidate; referenceDecision is deliberately excluded.
+    assert snapshot.date_column == "dateConvention"
+    assert not snapshot.date_summary.empty
+    assert "referenceDecision" != snapshot.date_column
+
+
+def test_multiple_filters_and_amount_bounds_apply_to_every_metric(real_dataset) -> None:
+    selected = real_dataset.loc[
+        real_dataset["conditionsVersement"].eq("UNIQUE")
+        & real_dataset["nomBeneficiaire"].isin(["ADSEA 04", "ASPTT"])
+    ].copy()
+    amount = pd.to_numeric(selected["montant"], errors="coerce")
+    lower, upper = float(amount.min()), float(amount.max())
+    expected = selected.loc[amount.between(lower, upper)]
+    snapshot = build_dashboard_snapshot(
+        real_dataset,
+        filters={"conditionsVersement": ("UNIQUE",), "nomBeneficiaire": ("ADSEA 04", "ASPTT")},
+        amount_min=lower,
+        amount_max=upper,
+    )
+    assert snapshot.profile.row_count == len(expected)
+    assert snapshot.total == pytest.approx(float(pd.to_numeric(expected["montant"]).sum()))
+    assert len(snapshot.filters_applied) == 4
+
+
+def test_dashboard_supports_a_different_dataset_without_business_columns() -> None:
+    frame = pd.DataFrame({"region": ["nord", "sud", "nord"], "value": [1, "2,5", None], "label": ["x", "y", "x"]})
+    snapshot = build_dashboard_snapshot(frame, filters={"region": ("nord",)})
+    assert snapshot.profile.row_count == 2
+    assert snapshot.numeric_column == "value"
+    assert snapshot.total == pytest.approx(1)
+    assert snapshot.beneficiary_column is None
+    assert snapshot.date_column is None
+    pd.testing.assert_frame_equal(frame, pd.DataFrame({"region": ["nord", "sud", "nord"], "value": [1, "2,5", None], "label": ["x", "y", "x"]}))
