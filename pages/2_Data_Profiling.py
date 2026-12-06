@@ -7,25 +7,25 @@ import streamlit as st
 
 from src.profiling.anomaly_detector import anomalies_to_dict, detect_anomalies
 from src.profiling.profiler import profile_dataframe, profile_to_json, profile_to_markdown
-from src.ui.layout import apply_theme, render_sidebar_status
+from src.ui.layout import apply_theme, empty_state, light_table, page_header, render_sidebar_status, section_header
 
 
 apply_theme()
 render_sidebar_status()
-st.title("Data Profiling")
+page_header("Profil des données", "Comprenez la structure, la complétude et les signaux de qualité avant toute transformation.")
 
 dataframe = st.session_state.get("active_dataframe")
 if not isinstance(dataframe, pd.DataFrame):
-    st.info("Importez un dataset depuis la page Accueil / Import pour lancer le profilage.")
+    empty_state("Aucun jeu de données actif", "Importez un fichier depuis Accueil / Import pour consulter son profil et ses contrôles qualité.")
     st.stop()
 
 st.caption(
-    f"Dataset : {st.session_state.get('dataset_name', 'dataset actif')} · "
-    f"Version active : {st.session_state.get('dataset_revision', 0)}"
+    f"Fichier : {st.session_state.get('dataset_name', 'fichier chargé')} · "
+    f"Version analysée : {st.session_state.get('dataset_revision', 0)}"
 )
 profile = profile_dataframe(dataframe)
 anomalies = anomalies_to_dict(detect_anomalies(dataframe))
-dataset_name = str(st.session_state.get("dataset_name", "dataset actif"))
+dataset_name = str(st.session_state.get("dataset_name", "fichier chargé"))
 
 summary = st.columns(5)
 summary[0].metric("Lignes", f"{profile.row_count:,}")
@@ -59,12 +59,12 @@ with columns_tab:
             for item in profile.columns
         ]
     )
-    st.dataframe(columns_frame, width="stretch", hide_index=True)
+    st.dataframe(light_table(columns_frame), width="stretch", hide_index=True)
     numeric = [item for item in profile.columns if item.numeric_statistics is not None]
     if numeric:
-        st.markdown("#### Statistiques numériques descriptives")
+        section_header("Statistiques numériques descriptives", "Calculées sur les valeurs interprétées comme numériques, sans modifier le fichier.")
         rows = [{"Colonne": item.name, **item.numeric_statistics} for item in numeric]
-        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+        st.dataframe(light_table(pd.DataFrame(rows)), width="stretch", hide_index=True)
     else:
         st.info("Aucune colonne numérique n’a été détectée sans conversion de données.")
 
@@ -81,14 +81,14 @@ with quality_tab:
             for item in profile.columns
         ]
     ).sort_values("Valeurs manquantes", ascending=False)
-    st.dataframe(missing_frame, width="stretch", hide_index=True)
-    st.caption("Les chaînes vides ou composées d’espaces comptent comme manquantes dans le profil, sans être modifiées dans le dataset.")
+    st.dataframe(light_table(missing_frame), width="stretch", hide_index=True)
+    st.caption("Les cellules vides ou contenant seulement des espaces sont comptées comme manquantes. Les données d’origine ne sont pas modifiées.")
     categorical = [item for item in profile.columns if item.category_frequencies]
     if categorical:
         selected = st.selectbox("Fréquences catégorielles", [item.name for item in categorical])
         item = next(column for column in categorical if column.name == selected)
         st.dataframe(
-            pd.DataFrame([frequency.__dict__ for frequency in item.category_frequencies]),
+            light_table(pd.DataFrame([frequency.__dict__ for frequency in item.category_frequencies])),
             width="stretch",
             hide_index=True,
         )
@@ -111,7 +111,7 @@ with anomaly_tab:
                 for item in anomalies
             ]
         )
-        st.dataframe(anomaly_frame, width="stretch", hide_index=True)
+        st.dataframe(light_table(anomaly_frame), width="stretch", hide_index=True)
         st.caption("Une anomalie détectée est un signal de vérification, pas une erreur métier établie.")
     else:
         st.success("Aucun signal d’anomalie n’a été produit par les règles actuelles.")

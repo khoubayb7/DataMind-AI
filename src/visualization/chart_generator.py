@@ -9,6 +9,7 @@ from typing import Literal
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from src.ui.theme import style_plotly_figure
 from pandas.api.types import (
     is_bool_dtype,
     is_datetime64_any_dtype,
@@ -223,8 +224,15 @@ def generate_chart(
             yaxis_title=("Nombre de résultats" if chart_type == "histogram" else y_axis_label if chart_type != "pie" else None),
             legend_title_text=x_label or x_column if chart_type == "pie" else None,
         )
+        style_plotly_figure(figure)
         if chart_type == "pie":
-            figure.update_traces(textposition="inside", textinfo="label+percent")
+            figure.update_traces(
+                textposition="outside",
+                textinfo="label+percent",
+                textfont_color="#243238",
+                marker_line_color="#FFFFFF",
+                marker_line_width=2,
+            )
         if excluded_null_rows:
             explanation += f" {excluded_null_rows} ligne(s) avec valeur(s) nulle(s) ignorée(s) dans le graphique ; le tableau SQL reste inchangé."
         if omitted:

@@ -13,10 +13,10 @@ st.set_page_config(
 pages = {
     "Espace d’analyse": [
         st.Page("pages/0_Accueil.py", title="Accueil / Import", icon="🏠", default=True),
-        st.Page("pages/1_Dashboard.py", title="Dashboard", icon="📈"),
-        st.Page("pages/2_Data_Profiling.py", title="Data Profiling", icon="🔎"),
-        st.Page("pages/3_Data_Cleaning.py", title="Data Cleaning", icon="🧹"),
-        st.Page("pages/4_AI_Assistant.py", title="AI Assistant", icon="💬"),
+        st.Page("pages/1_Dashboard.py", title="Tableau de bord", icon="📈"),
+        st.Page("pages/2_Data_Profiling.py", title="Profil des données", icon="🔎"),
+        st.Page("pages/3_Data_Cleaning.py", title="Nettoyage des données", icon="🧹"),
+        st.Page("pages/4_AI_Assistant.py", title="Assistant IA", icon="💬"),
     ]
 }
 
